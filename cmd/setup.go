@@ -505,6 +505,9 @@ func vehicleInstance(cc config.Named) (api.Vehicle, error) {
 		instance = vehicle.NewWrapper(ctx, cc.Name, typ, other, err)
 	}
 
+	// manual soc override via MQTT; api.Vehicle implies api.Battery, no guard needed
+	instance = vehicle.NewManualSoc(instance)
+
 	// ensure vehicle config has title
 	if instance.GetTitle() == "" {
 		//lint:ignore SA1019 as Title is safe on ascii

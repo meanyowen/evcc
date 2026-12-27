@@ -472,6 +472,26 @@ func (m *Client) Listen(topic string, callback func(string)) error {
 	return nil
 }
 
+// ListenEmpty works like Listen but also delivers empty payloads (retained
+// erasure) and never republishes, leaving the retained value to the publisher
+func (m *Client) ListenEmpty(topic string, callback func(string)) error {
+	m.mux.Lock()
+	first := len(m.listener[topic]) == 0
+	m.listener[topic] = append(m.listener[topic], callback)
+	m.mux.Unlock()
+
+	// registered outside the lock, the router holds its own lock while running handlers
+	if first {
+		m.router.RegisterHandler(topic, m.rawHandler(topic))
+	}
+
+	if err := m.subscribe(topic); err != nil {
+		return fmt.Errorf("subscribe: %s: %w", topic, err)
+	}
+
+	return nil
+}
+
 // ListenSetter creates a /set listener that resets the payload after handling
 func (m *Client) ListenSetter(topic string, callback func(string) error) error {
 	topic += "/set"
@@ -508,6 +528,22 @@ func (m *Client) handler(topic string) paho.MessageHandler {
 			for _, cb := range callbacks {
 				cb(payload)
 			}
+		}
+	}
+}
+
+// rawHandler dispatches messages to the listeners of topic, including empty payloads
+func (m *Client) rawHandler(topic string) paho.MessageHandler {
+	return func(msg *paho.Publish) {
+		payload := string(msg.Payload)
+		m.log.TRACE.Printf("recv %s: '%v'", topic, request.Truncate(payload))
+
+		m.mux.Lock()
+		callbacks := m.listener[topic]
+		m.mux.Unlock()
+
+		for _, cb := range callbacks {
+			cb(payload)
 		}
 	}
 }

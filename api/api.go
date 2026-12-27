@@ -45,6 +45,12 @@ type Battery interface {
 	Soc() (float64, error)
 }
 
+// ManualSocSetter provides an in-memory manual SoC override
+type ManualSocSetter interface {
+	SetManualSoc(soc float64)
+	ClearManualSoc()
+}
+
 // BatteryCapacity provides a capacity in kWh
 type BatteryCapacity interface {
 	Capacity() (float64, error)

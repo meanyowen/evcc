@@ -118,3 +118,26 @@ func TestConnectProtocolRejected(t *testing.T) {
 	require.ErrorContains(t, err, "may not support MQTT 5")
 	<-done
 }
+
+// rawHandler delivers empty payloads (retained erasure), the filtered handler drops them
+func TestMqttRawHandlerEmptyPayload(t *testing.T) {
+	// no client and router: handlers only use listener, mux and log
+	m := &Client{log: util.NewLogger("t")}
+	m.listener = map[string][]func(string){}
+
+	var payloads []string
+	m.listener["topic"] = []func(string){func(payload string) {
+		payloads = append(payloads, payload)
+	}}
+
+	m.rawHandler("topic")(&paho.Publish{Topic: "topic", Payload: []byte("")})
+	assert.Equal(t, []string{""}, payloads)
+
+	payloads = nil
+	m.handler("topic")(&paho.Publish{Topic: "topic", Payload: []byte("")})
+	assert.Empty(t, payloads)
+
+	m.rawHandler("topic")(&paho.Publish{Topic: "topic", Payload: []byte("42")})
+	m.handler("topic")(&paho.Publish{Topic: "topic", Payload: []byte("42")})
+	assert.Equal(t, []string{"42", "42"}, payloads)
+}

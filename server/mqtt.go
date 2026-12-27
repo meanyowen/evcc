@@ -220,6 +220,14 @@ func (m *MQTT) Listen(site site.API) error {
 		}
 	}
 
+	// manual soc override
+	for _, v := range site.Vehicles().Settings() {
+		topic := fmt.Sprintf("%s/vehicles/%s/soc/set", m.root, v.Name())
+		if err := m.listenVehicleSocSet(topic, site); err != nil {
+			return err
+		}
+	}
+
 	return nil
 }
 
@@ -313,6 +321,66 @@ func (m *MQTT) listenVehicleSetters(topic string, v vehicle.API) error {
 	}
 
 	return nil
+}
+
+// listenVehicleSocSet listens for manual soc overrides, including empty payloads
+func (m *MQTT) listenVehicleSocSet(topic string, site site.API) error {
+	return m.Handler.ListenEmpty(topic, func(payload string) {
+		name, ok := vehicleSocSetName(m.root, topic)
+		if !ok {
+			return
+		}
+
+		v, err := site.Vehicles().ByName(name)
+		if err != nil {
+			m.log.WARN.Printf("manual soc: vehicle %s: %v", name, err)
+			return
+		}
+
+		ms, ok := v.Instance().(api.ManualSocSetter)
+		if !ok {
+			m.log.WARN.Printf("manual soc: vehicle %s not supported", name)
+			return
+		}
+
+		m.setVehicleManualSoc(ms, name, payload)
+	})
+}
+
+// setVehicleManualSoc applies a manual soc payload: reset strings clear the
+// override, valid numbers in 0-100 set it, anything else is ignored
+func (m *MQTT) setVehicleManualSoc(ms api.ManualSocSetter, name, payload string) {
+	trimmed := strings.TrimSpace(payload)
+
+	if trimmed == "" || isEmpty(strings.ToLower(trimmed)) {
+		ms.ClearManualSoc()
+		m.log.DEBUG.Printf("manual soc: cleared for %s", name)
+		return
+	}
+
+	soc, err := parseFloat(trimmed)
+	if err != nil || soc < 0 || soc > 100 {
+		m.log.WARN.Printf("manual soc: invalid payload for %s: %s", name, payload)
+		return
+	}
+
+	ms.SetManualSoc(soc)
+	m.log.INFO.Printf("manual soc: set %s to %.1f%%", name, soc)
+}
+
+// vehicleSocSetName extracts the vehicle name from a manual soc topic, verbatim
+func vehicleSocSetName(root, topic string) (string, bool) {
+	rest, ok := strings.CutPrefix(topic, root+"/vehicles/")
+	if !ok {
+		return "", false
+	}
+
+	name, ok := strings.CutSuffix(rest, "/soc/set")
+	if !ok || name == "" {
+		return "", false
+	}
+
+	return name, true
 }
 
 // Run starts the MQTT publisher for the MQTT API
