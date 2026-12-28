@@ -6,6 +6,7 @@ import (
 
 	"github.com/evcc-io/evcc/api"
 	corevehicle "github.com/evcc-io/evcc/core/vehicle"
+	"github.com/evcc-io/evcc/util"
 )
 
 // ManualSoc overlays a manually supplied SoC onto a vehicle until the
@@ -13,6 +14,7 @@ import (
 type ManualSoc struct {
 	api.Vehicle
 
+	log           *util.Logger
 	mu            sync.Mutex
 	active        bool
 	manualSoc     float64
@@ -28,7 +30,7 @@ var (
 
 // NewManualSoc wraps v so a manual SoC override can be applied on top
 func NewManualSoc(v api.Vehicle) api.Vehicle {
-	return &ManualSoc{Vehicle: v}
+	return &ManualSoc{Vehicle: v, log: util.NewLogger("vehicle")}
 }
 
 // Delegate implements the api.Delegator interface
@@ -93,6 +95,7 @@ func (m *ManualSoc) Soc() (float64, error) {
 
 	// api recovered with a fresh value: drop the override
 	m.active = false
+	m.log.INFO.Printf("manual soc: api recovered, override cleared (real soc: %.1f%%)", soc)
 	return soc, err
 }
 
