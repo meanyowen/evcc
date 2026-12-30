@@ -12,6 +12,7 @@ cloud: true
 params:
   - preset: vehicle-common
   - preset: vehicle-online
+  - name: welcomecharge
   - name: user
     required: true
   - name: password
