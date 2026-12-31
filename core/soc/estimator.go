@@ -35,6 +35,7 @@ type Estimator struct {
 	log      *util.Logger
 	capacity float64       // vehicle capacity in Wh
 	store    GradientStore // optional per-vehicle store of the learned gradient
+	vehicle  api.Vehicle
 
 	session
 }
@@ -91,6 +92,7 @@ type session struct {
 	prevSoc           float64  // vehicle soc at last soc change in %
 	prevChargedEnergy float64  // charged energy at last soc change in Wh
 	sampled           bool     // a valid vehicle soc was received
+	prevManual        bool     // the last sample came from a manual soc override
 }
 
 // NewEstimator creates new estimator
@@ -98,6 +100,7 @@ func NewEstimator(log *util.Logger, vehicle api.Vehicle) *Estimator {
 	s := &Estimator{
 		log:      log,
 		capacity: vehicle.Capacity() * 1e3,
+		vehicle:  vehicle,
 	}
 	s.Reset()
 	return s
@@ -244,6 +247,24 @@ func (s *Estimator) Soc(fetchedSoc *float64, chargedEnergy float64) float64 {
 	}
 
 	chargedEnergy = max(chargedEnergy, 0)
+
+	// a manual soc override is display only: it must not teach the gradient
+	manual := false
+	if ms, ok := api.Cap[api.ManualSocStatus](s.vehicle); ok {
+		manual = ms.ManualSocActive()
+	}
+	if manual {
+		s.sampled = true
+		s.vehicleSoc = *fetchedSoc
+		s.prevSoc = *fetchedSoc
+		s.prevChargedEnergy = chargedEnergy
+		s.prevManual = true
+		return s.vehicleSoc
+	}
+	// the first sample after an override marks the manual-to-real jump, which is never learned
+	wasManual := s.prevManual
+	s.prevManual = false
+
 	socDelta := *fetchedSoc - s.prevSoc
 	energyDelta := chargedEnergy - s.prevChargedEnergy
 
@@ -261,8 +282,8 @@ func (s *Estimator) Soc(fetchedSoc *float64, chargedEnergy float64) float64 {
 
 	switch {
 	case firstSample:
-	case socDelta < 0 || energyDelta < 0:
-		// discharged, recalibrated or energy reset: keep what was learned and measure again from the next soc change
+	case wasManual || socDelta < 0 || energyDelta < 0:
+		// discharged, recalibrated, manual override ended or energy reset: keep what was learned and measure again from the next soc change
 		s.anchored = false
 		s.prior = s.learned
 	case !s.anchored:

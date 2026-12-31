@@ -197,6 +197,9 @@ func TestManualSocInterfaces(t *testing.T) {
 	assert.True(t, ok, "decorator must implement api.Vehicle")
 	_, ok = w.(api.ManualSocSetter)
 	assert.True(t, ok, "decorator must implement api.ManualSocSetter")
+	_, ok = w.(api.ManualSocStatus)
+	assert.True(t, ok, "decorator must implement api.ManualSocStatus")
+	assert.True(t, api.HasCap[api.ManualSocStatus](w))
 
 	// optional interfaces via the repo mechanism api.Cap (Delegator path)
 	assert.True(t, api.HasCap[api.ChargeState](w))
@@ -209,6 +212,43 @@ func TestManualSocInterfaces(t *testing.T) {
 	status, err := cs.Status()
 	require.NoError(t, err)
 	assert.Equal(t, api.StatusB, status)
+}
+
+func TestManualSocActive(t *testing.T) {
+	v := newManualSocVehicle(40)
+	w := NewManualSoc(v).(*ManualSoc)
+
+	assert.False(t, w.ManualSocActive())
+
+	w.SetManualSoc(66)
+	assert.True(t, w.ManualSocActive())
+
+	// frozen underlying api: override stays active
+	v.setSoc(40.005, nil)
+	soc, err := w.Soc()
+	require.NoError(t, err)
+	assert.Equal(t, 66.0, soc)
+	assert.True(t, w.ManualSocActive())
+
+	// underlying error: override stays active
+	v.setSoc(40, errors.New("api error"))
+	soc, err = w.Soc()
+	require.NoError(t, err)
+	assert.Equal(t, 66.0, soc)
+	assert.True(t, w.ManualSocActive())
+
+	// api recovered: override cleared
+	v.setSoc(41, nil)
+	soc, err = w.Soc()
+	require.NoError(t, err)
+	assert.Equal(t, 41.0, soc)
+	assert.False(t, w.ManualSocActive())
+
+	// explicit clear
+	w.SetManualSoc(66)
+	require.True(t, w.ManualSocActive())
+	w.ClearManualSoc()
+	assert.False(t, w.ManualSocActive())
 }
 
 func TestManualSocRefresh(t *testing.T) {
