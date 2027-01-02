@@ -91,6 +91,88 @@ func (s *gradientStore) Set(g Gradient) error {
 	return nil
 }
 
+// manualSocVehicle is a vehicle with a toggled manual soc override flag
+type manualSocVehicle struct {
+	*api.MockVehicle
+	active bool
+}
+
+func (v *manualSocVehicle) ManualSocActive() bool { return v.active }
+
+func TestManualSocSuppression(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	vehicle := &manualSocVehicle{MockVehicle: api.NewMockVehicle(ctrl)}
+	vehicle.EXPECT().Capacity().Return(8.5).AnyTimes()
+
+	ce := NewEstimator(util.NewLogger("foo"), vehicle)
+
+	tc := []struct {
+		soc      float64
+		energy   float64
+		override bool
+		wantSoc  float64
+		wantVC   float64
+		checkSoc bool
+	}{
+		{20, 0, false, 0, 10000, false},    // first sample seeds the baseline
+		{30, 1000, false, 0, 10000, false}, // anchor
+		{40, 2500, false, 0, 12500, false}, // learn(10, 1500), eff 57%
+		{42, 3000, true, 42, 12500, true},  // display only, no learning
+		{42, 3500, true, 0, 12500, false},  // display only
+		{43, 4000, false, 43, 12500, true}, // manual->real jump not learned
+		{45, 4500, false, 0, 12500, false}, // anchor again
+		{55, 6000, false, 55, 13750, true}, // learning resumes
+	}
+
+	for _, tc := range tc {
+		vehicle.active = tc.override
+		soc := ce.Soc(&tc.soc, tc.energy)
+
+		if tc.checkSoc {
+			assert.Equal(t, tc.wantSoc, soc, "estimated soc")
+		}
+		assert.Equal(t, tc.wantVC, ce.VirtualCapacity(), "virtual capacity")
+	}
+}
+
+func TestManualSocSuppressionFromFirstSample(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	vehicle := &manualSocVehicle{MockVehicle: api.NewMockVehicle(ctrl)}
+	vehicle.EXPECT().Capacity().Return(8.5).AnyTimes()
+
+	ce := NewEstimator(util.NewLogger("foo"), vehicle)
+
+	tc := []struct {
+		soc      float64
+		energy   float64
+		override bool
+		wantSoc  float64
+		wantVC   float64
+		checkSoc bool
+	}{
+		{40, 0, true, 40, 10000, true},     // display only from the first sample
+		{60, 500, false, 60, 10000, true},  // rising recovery, not learned
+		{62, 1000, false, 0, 10000, false}, // anchor
+		{72, 2500, false, 72, 12500, true}, // learning resumes from real values only
+		{40, 3500, true, 0, 12500, false},  // display only again
+	}
+
+	for _, tc := range tc {
+		vehicle.active = tc.override
+		soc := ce.Soc(&tc.soc, tc.energy)
+
+		if tc.checkSoc {
+			assert.Equal(t, tc.wantSoc, soc, "estimated soc")
+		}
+		assert.Equal(t, tc.wantVC, ce.VirtualCapacity(), "virtual capacity")
+	}
+
+	// session restart clears the manual marker and the learned gradient
+	ce.Reset()
+	assert.False(t, ce.prevManual)
+	assert.Equal(t, 10000.0, ce.VirtualCapacity())
+}
+
 func TestGradientLearning(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	vehicle := api.NewMockVehicle(ctrl)

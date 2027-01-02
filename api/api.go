@@ -51,6 +51,11 @@ type ManualSocSetter interface {
 	ClearManualSoc()
 }
 
+// ManualSocStatus reports whether a manual SoC override is active
+type ManualSocStatus interface {
+	ManualSocActive() bool
+}
+
 // BatteryCapacity provides a capacity in kWh
 type BatteryCapacity interface {
 	Capacity() (float64, error)

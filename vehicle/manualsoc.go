@@ -26,6 +26,7 @@ var (
 	_ api.Battery         = (*ManualSoc)(nil)
 	_ api.Delegator       = (*ManualSoc)(nil)
 	_ api.ManualSocSetter = (*ManualSoc)(nil)
+	_ api.ManualSocStatus = (*ManualSoc)(nil)
 )
 
 // NewManualSoc wraps v so a manual SoC override can be applied on top
@@ -97,6 +98,13 @@ func (m *ManualSoc) Soc() (float64, error) {
 	m.active = false
 	m.log.INFO.Printf("manual soc: api recovered, override cleared (real soc: %.1f%%)", soc)
 	return soc, err
+}
+
+// ManualSocActive implements the api.ManualSocStatus interface
+func (m *ManualSoc) ManualSocActive() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.active
 }
 
 // requestUpdate asks the loadpoint owning this vehicle for an immediate update
